@@ -1,0 +1,71 @@
+#!/bin/bash
+set -euo pipefail
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/_wiki_common.sh"
+usage(){ echo 'Usage: ./scripts/wiki ingest <domain> "<topic>" [source_file] [--classification CLASS] [--date YYYY-MM-DD] [--meeting]'; echo '       ./scripts/wiki query "<question>" [--domain DOMAIN] [--date YYYY-MM-DD]'; }
+safe_title(){ python3 -c 'import re,sys; t=re.sub(r"[\\/:*?\"<>|]+","-",sys.argv[1]); print(re.sub(r"\s+"," ",t).strip() or "Untitled")' "$1"; }
+source_dir_for_domain(){ if [[ "$1" == core ]]; then echo "$ROOT/07_Sources/core/company"; else echo "$ROOT/07_Sources/clients/$(client_key_from_domain "$1")"; fi; }
+meeting_dir_for_domain(){ if [[ "$1" == core ]]; then echo "$ROOT/00_Control-Tower/Meetings"; else echo "$ROOT/02_Projects/$(client_key_from_domain "$1")/Meetings"; fi; }
+search_roots_for_domain(){ if [[ "$1" == core ]]; then printf '%s\n' "$ROOT/00_Control-Tower" "$ROOT/02_Projects/Internal" "$ROOT/03_Product" "$ROOT/04_Knowledge" "$ROOT/05_AI_System" "$ROOT/09_Memory/Company" "$ROOT/07_Sources/core"; else k="$(client_key_from_domain "$1")"; printf '%s\n' "$ROOT/01_Clients/$k" "$ROOT/02_Projects/$k" "$ROOT/09_Memory/Clients/$k" "$ROOT/07_Sources/clients/$k" "$ROOT/03_Product" "$ROOT/04_Knowledge" "$ROOT/05_AI_System"; fi; }
+activity_log_path(){ printf '%s/00_Control-Tower/Activity Log/%s - %s - %s - %s.md' "$ROOT" "$1" "$2" "$3" "$4"; }
+cmd_ingest(){
+  [[ $# -ge 2 ]] || { usage; exit 1; }; domain="$1"; topic="$2"; shift 2; validate_domain "$domain"; source_file=""; classification=""; date="$(today)"; meeting=false
+  [[ $# -gt 0 && "${1:-}" != --* ]] && { source_file="$1"; shift; }
+  while [[ $# -gt 0 ]]; do case "$1" in --classification) shift; classification="$1";; --date) shift; date="$1";; --meeting) meeting=true;; *) echo "Unknown argument: $1" >&2; exit 1;; esac; shift || true; done
+  [[ -z "$classification" ]] && { [[ "$domain" == core ]] && classification=company_core || classification=client_confidential; }
+  stamp="$(timestamp)"; slug="$(slugify "$topic")"; source_dir="$(source_dir_for_domain "$domain")"; ensure_dir "$source_dir"; source_path="$source_dir/$date - $(safe_title "$topic") - source.md"; body=""
+  [[ -n "$source_file" ]] && body="$(python3 -c 'from pathlib import Path; import sys; print(Path(sys.argv[1]).read_text(encoding="utf-8", errors="replace"))' "$source_file")"
+  cat > "$source_path" <<NOTE
+---
+title: "$topic"
+source_id: "$(source_id_for "$topic" "$stamp")"
+data_domain: "$domain"
+classification: "$classification"
+page_type: "source_note"
+captured_at: "$(captured_at_iso)"
+source_links: []
+---
+
+# $topic
+
+## Source Body
+
+$body
+
+## Write-Back Recommendation
+
+Default decision: stay raw only until durable value is confirmed.
+NOTE
+  meeting_path=""; if [[ "$meeting" == true ]]; then meeting_dir="$(meeting_dir_for_domain "$domain")"; ensure_dir "$meeting_dir"; meeting_path="$meeting_dir/$date - $(safe_title "$topic").md"; cat > "$meeting_path" <<NOTE
+---
+title: "$date - $topic"
+data_domain: "$domain"
+classification: "$classification"
+page_type: "meeting_note"
+steward: "TBD"
+last_reviewed: "$date"
+state: "tentative"
+source_links:
+  - "$(relative_path "$source_path")"
+draft_status: "scaffold"
+---
+
+# $topic
+
+## Summary
+
+## Decisions
+
+## Risks
+
+## Open Questions
+NOTE
+  fi
+  log_path="$(activity_log_path "$date" ingest "$slug" "$stamp")"; ensure_dir "$(dirname "$log_path")"; printf '# Ingest: %s\n\n- Source note: %s\n- Write-back decision: stay raw only\n' "$topic" "$(relative_path "$source_path")" > "$log_path"
+  echo "Source note: $(relative_path "$source_path")"; [[ -n "$meeting_path" ]] && echo "Meeting scaffold: $(relative_path "$meeting_path")"; echo "Activity log: $(relative_path "$log_path")"; echo 'Write-back decision: stay raw only'
+}
+cmd_query(){
+  [[ $# -ge 1 ]] || { usage; exit 1; }; question="$1"; shift; domain=core; date="$(today)"; while [[ $# -gt 0 ]]; do case "$1" in --domain) shift; domain="$1";; --date) shift; date="$1";; *) echo "Unknown argument: $1" >&2; exit 1;; esac; shift || true; done; validate_domain "$domain"
+  echo "Question: $question"; echo "Domain: $domain"; echo; echo 'Citations:'; roots=(); while IFS= read -r r; do [[ -d "$r" ]] && roots+=("$r"); done < <(search_roots_for_domain "$domain"); find "${roots[@]}" -type f -name '*.md' | sort | head -n 8 | while read -r f; do echo "- $(relative_path "$f")"; done; echo; echo 'Answer: Review the cited maintained notes first. Treat this command as retrieval support, not final durable truth.'; echo 'Write-back decision: stay raw only'
+  stamp="$(timestamp)"; log_path="$(activity_log_path "$date" query "$(slugify "$question")" "$stamp")"; ensure_dir "$(dirname "$log_path")"; printf '# Query: %s\n\n- Domain: %s\n- Write-back decision: stay raw only\n' "$question" "$domain" > "$log_path"
+}
+case "${1:-}" in ingest) shift; cmd_ingest "$@";; query) shift; cmd_query "$@";; -h|--help|help|'') usage;; *) echo "Unknown subcommand: $1" >&2; usage; exit 1;; esac

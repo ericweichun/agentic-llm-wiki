@@ -1,0 +1,60 @@
+#!/bin/bash
+set -euo pipefail
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/_wiki_common.sh"
+[[ $# -ge 1 ]] || { echo 'Usage: ./scripts/wiki-client-init <ClientKey> [--name "Client Display Name"]' >&2; exit 1; }
+CLIENT_KEY="$1"; shift; validate_client_key "$CLIENT_KEY"; DISPLAY_NAME="$CLIENT_KEY"
+while [[ $# -gt 0 ]]; do case "$1" in --name) shift; DISPLAY_NAME="$1";; *) echo "Unknown argument: $1" >&2; exit 1;; esac; shift || true; done
+DATE="$(today)"; STATE="$(default_state)"
+ACCOUNT_DIR="$ROOT/01_Clients/$CLIENT_KEY"; PROJECT_DIR="$ROOT/02_Projects/$CLIENT_KEY"; MEMORY_DIR="$ROOT/09_Memory/Clients/$CLIENT_KEY"; SOURCE_DIR="$ROOT/07_Sources/clients/$CLIENT_KEY"
+ensure_dir "$ACCOUNT_DIR"; ensure_dir "$PROJECT_DIR/Meetings"; ensure_dir "$PROJECT_DIR/Deliverables"; ensure_dir "$MEMORY_DIR"; ensure_dir "$SOURCE_DIR"
+write_if_missing "$ACCOUNT_DIR/$CLIENT_KEY - Client Home.md" <<NOTE
+---
+title: "$CLIENT_KEY - Client Home"
+data_domain: "client/$CLIENT_KEY"
+classification: "client_confidential"
+page_type: "client_home"
+steward: "TBD"
+last_reviewed: "$DATE"
+state: "$STATE"
+source_links: []
+---
+
+# $DISPLAY_NAME Client Home
+
+Record account-level truth here.
+NOTE
+write_if_missing "$PROJECT_DIR/$CLIENT_KEY - Project Home.md" <<NOTE
+---
+title: "$CLIENT_KEY - Project Home"
+data_domain: "client/$CLIENT_KEY"
+classification: "client_confidential"
+page_type: "canonical_knowledge_page"
+steward: "TBD"
+last_reviewed: "$DATE"
+state: "$STATE"
+source_links: []
+---
+
+# $DISPLAY_NAME Project Home
+
+Record project or delivery truth here.
+NOTE
+write_if_missing "$MEMORY_DIR/$CLIENT_KEY Context Packet.md" <<NOTE
+---
+title: "$CLIENT_KEY Context Packet"
+data_domain: "client/$CLIENT_KEY"
+classification: "client_confidential"
+page_type: "client_context_packet"
+steward: "TBD"
+last_reviewed: "$DATE"
+state: "$STATE"
+source_links: []
+---
+
+# $DISPLAY_NAME Context Packet
+NOTE
+write_if_missing "$PROJECT_DIR/Meetings/README.md" <<< "# $DISPLAY_NAME Meetings"
+write_if_missing "$PROJECT_DIR/Deliverables/README.md" <<< "# $DISPLAY_NAME Deliverables"
+write_if_missing "$SOURCE_DIR/README.md" <<< "# $DISPLAY_NAME Sources"
+write_if_missing "$MEMORY_DIR/README.md" <<< "# $DISPLAY_NAME Memory"
+printf 'Created or confirmed namespace: client/%s\n' "$CLIENT_KEY"
