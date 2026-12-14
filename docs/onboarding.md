@@ -23,7 +23,8 @@ printf 'Synthetic kickoff note. Scope is tentative. Main risk is unclear ownersh
 ./scripts/wiki-client-init ACME --name "Acme Corp"
 ./scripts/wiki ingest client/ACME "Kickoff note" ./sample.txt --classification client_confidential --meeting
 ./scripts/wiki query "What do we know about ACME?" --domain client/ACME
+./scripts/wiki lint --domain client/ACME || true
 rm -rf "$TMP_DIR"
 ```
 
-Expected: namespace creation, source note, activity log, meeting scaffold, citations, and a write-back decision.
+Expected: namespace creation, source note, activity log, meeting scaffold, a ranked list of matching notes with an undecided write-back decision, and a lint report (the new meeting scaffold is flagged until someone fills it in).

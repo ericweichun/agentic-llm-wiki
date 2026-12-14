@@ -1,17 +1,18 @@
 ---
 name: llm-wiki
-description: Orchestrate LLM Wiki ingest, query, and lint operations.
+description: Run a wiki health check (lint) and route the fixes; entry point for ingest and query when the task spans several notes.
 ---
 
 ## Procedure
 
-1. Read the relevant docs under `docs/` and `90_System/Company/`.
-2. Preserve source traceability.
-3. Keep domain scope explicit.
-4. End with a write-back decision when the workflow answers or changes knowledge.
+1. Run `./scripts/wiki lint [--domain <domain>] [--stale-days N]`. It checks structure: frontmatter keys, `source_links` targets, broken wikilinks, stale tentative pages, and unfilled meeting scaffolds.
+2. Group the findings by page and fix the mechanical ones (missing keys, broken links) directly.
+3. For stale pages, read the page and its sources, then either confirm it (update `last_reviewed`) or list what needs a new source.
+4. The script cannot find contradictions. Read the pages that cover the same subject (client home, project home, risks, memory packet) and list any two statements that disagree, with both paths.
+5. Check promotion gaps by hand: decisions in meeting notes that never reached memory or the project page.
+6. Report: fixed, needs a human decision, needs a new source. Route the rest to `wiki-ingest`, `memory-update`, or `meeting-draft`.
 
 ## Do Not
 
-- treat raw evidence as canonical truth by default
-- search unrelated domain spaces implicitly
-- promote private details into reusable knowledge without sanitization
+- resolve a contradiction by picking a side without a source
+- bulk-update `last_reviewed` without reading the pages

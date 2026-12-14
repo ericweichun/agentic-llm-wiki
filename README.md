@@ -55,7 +55,7 @@ The core flow is:
 2. Ingest: run a helper command or ask an agent to create a source note with metadata.
 3. Write back: update the maintained page that should now be more correct.
 4. Query: answer from canonical pages first, then memory, then raw sources when needed.
-5. Lint: periodically check contradictions, stale claims, missing pages, weak links, and promotion gaps.
+5. Lint: run `./scripts/wiki lint` for structural checks (frontmatter, source links, broken wikilinks, stale tentative pages, unfilled meeting scaffolds). Contradictions and promotion gaps still need an agent or a human to read the pages; `.skills/llm-wiki` covers that step.
 
 Every query should end with a write-back decision: `stay raw only`, `update canonical wiki`, or `promote to memory`.
 
@@ -69,7 +69,10 @@ printf 'Synthetic kickoff note for ACME. Scope is still tentative. Main risk is 
 ' > /tmp/acme-kickoff.txt
 ./scripts/wiki ingest client/ACME "Kickoff note" /tmp/acme-kickoff.txt --meeting
 ./scripts/wiki query "What do we know about ACME?" --domain client/ACME
+./scripts/wiki lint --domain client/ACME
 ```
+
+`query` ranks notes by keyword hits and points the agent at what to read. It is lexical matching, not semantic search, and it does not write the answer.
 
 The included ACME, Atlas, and Northstar notes are synthetic examples. Replace them after you fork the repository.
 
@@ -149,7 +152,7 @@ RAG、檔案上傳和零散筆記可以回答問題，但不一定會累積理�
 2. Ingest：用 helper command 或 agent 建立帶 metadata 的 source note。
 3. Write back：更新那個現在應該更正確的 maintained page。
 4. Query：先查 canonical pages，再查 memory，必要時才回 raw sources。
-5. Lint：定期檢查矛盾、過期資訊、缺頁、弱連結和 promotion gaps。
+5. Lint：`./scripts/wiki lint` 做結構檢查（frontmatter、source links、失效的 wikilink、過期的 tentative 頁面、沒填的會議草稿）。內容矛盾和 promotion gaps 仍要 agent 或人去讀頁面判斷，流程寫在 `.skills/llm-wiki`。
 
 每次 query 都要結束於明確 write-back decision：`stay raw only`、`update canonical wiki` 或 `promote to memory`。
 
@@ -163,7 +166,10 @@ printf 'Synthetic kickoff note for ACME. Scope is still tentative. Main risk is 
 ' > /tmp/acme-kickoff.txt
 ./scripts/wiki ingest client/ACME "Kickoff note" /tmp/acme-kickoff.txt --meeting
 ./scripts/wiki query "What do we know about ACME?" --domain client/ACME
+./scripts/wiki lint --domain client/ACME
 ```
+
+`query` 依關鍵字命中數排序筆記，告訴 agent 該讀哪些；它是字面比對，不是語意搜尋，也不會替你寫出答案。
 
 內建的 ACME、Atlas、Northstar 都是假資料範例。fork 之後請換成你自己的 domain。
 

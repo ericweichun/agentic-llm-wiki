@@ -1,22 +1,80 @@
 #!/bin/bash
 set -euo pipefail
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/_wiki_common.sh"
-usage(){ echo 'Usage: ./scripts/wiki ingest <domain> "<topic>" [source_file] [--classification CLASS] [--date YYYY-MM-DD] [--meeting]'; echo '       ./scripts/wiki query "<question>" [--domain DOMAIN] [--date YYYY-MM-DD]'; }
-safe_title(){ python3 -c 'import re,sys; t=re.sub(r"[\\/:*?\"<>|]+","-",sys.argv[1]); print(re.sub(r"\s+"," ",t).strip() or "Untitled")' "$1"; }
-source_dir_for_domain(){ if [[ "$1" == core ]]; then echo "$ROOT/07_Sources/core/company"; else echo "$ROOT/07_Sources/clients/$(client_key_from_domain "$1")"; fi; }
-meeting_dir_for_domain(){ if [[ "$1" == core ]]; then echo "$ROOT/00_Control-Tower/Meetings"; else echo "$ROOT/02_Projects/$(client_key_from_domain "$1")/Meetings"; fi; }
-search_roots_for_domain(){ if [[ "$1" == core ]]; then printf '%s\n' "$ROOT/00_Control-Tower" "$ROOT/02_Projects/Internal" "$ROOT/03_Product" "$ROOT/04_Knowledge" "$ROOT/05_AI_System" "$ROOT/09_Memory/Company" "$ROOT/07_Sources/core"; else k="$(client_key_from_domain "$1")"; printf '%s\n' "$ROOT/01_Clients/$k" "$ROOT/02_Projects/$k" "$ROOT/09_Memory/Clients/$k" "$ROOT/07_Sources/clients/$k" "$ROOT/03_Product" "$ROOT/04_Knowledge" "$ROOT/05_AI_System"; fi; }
-activity_log_path(){ printf '%s/00_Control-Tower/Activity Log/%s - %s - %s - %s.md' "$ROOT" "$1" "$2" "$3" "$4"; }
-cmd_ingest(){
-  [[ $# -ge 2 ]] || { usage; exit 1; }; domain="$1"; topic="$2"; shift 2; validate_domain "$domain"; source_file=""; classification=""; date="$(today)"; meeting=false
-  [[ $# -gt 0 && "${1:-}" != --* ]] && { source_file="$1"; shift; }
-  while [[ $# -gt 0 ]]; do case "$1" in --classification) shift; classification="$1";; --date) shift; date="$1";; --meeting) meeting=true;; *) echo "Unknown argument: $1" >&2; exit 1;; esac; shift || true; done
-  [[ -z "$classification" ]] && { [[ "$domain" == core ]] && classification=company_core || classification=client_confidential; }
-  stamp="$(timestamp)"; slug="$(slugify "$topic")"; source_dir="$(source_dir_for_domain "$domain")"; ensure_dir "$source_dir"; source_path="$source_dir/$date - $(safe_title "$topic") - source.md"; body=""
-  [[ -n "$source_file" ]] && body="$(python3 -c 'from pathlib import Path; import sys; print(Path(sys.argv[1]).read_text(encoding="utf-8", errors="replace"))' "$source_file")"
+
+usage() {
+  cat <<'USAGE'
+Usage: ./scripts/wiki ingest <domain> "<topic>" [source_file] [--classification CLASS] [--date YYYY-MM-DD] [--meeting]
+       ./scripts/wiki query "<question>" [--domain DOMAIN] [--date YYYY-MM-DD] [--limit N]
+       ./scripts/wiki lint [--domain DOMAIN] [--stale-days N]
+USAGE
+}
+
+safe_title() {
+  python3 -c 'import re,sys
+t = re.sub(r"[\\/:*?\"<>|]+", "-", sys.argv[1])
+print(re.sub(r"\s+", " ", t).strip() or "Untitled")' "$1"
+}
+
+source_dir_for_domain() {
+  if [[ "$1" == core ]]; then echo "$ROOT/07_Sources/core/company"
+  else echo "$ROOT/07_Sources/clients/$(client_key_from_domain "$1")"; fi
+}
+
+meeting_dir_for_domain() {
+  if [[ "$1" == core ]]; then echo "$ROOT/00_Control-Tower/Meetings"
+  else echo "$ROOT/02_Projects/$(client_key_from_domain "$1")/Meetings"; fi
+}
+
+# Canonical pages first, then memory, then raw sources: the order query results respect on ties.
+search_roots_for_domain() {
+  if [[ "$1" == core ]]; then
+    printf '%s\n' "$ROOT/00_Control-Tower" "$ROOT/02_Projects/Internal" "$ROOT/03_Product" \
+      "$ROOT/04_Knowledge" "$ROOT/05_AI_System" "$ROOT/09_Memory/Company" "$ROOT/07_Sources/core"
+  else
+    local k; k="$(client_key_from_domain "$1")"
+    printf '%s\n' "$ROOT/01_Clients/$k" "$ROOT/02_Projects/$k" "$ROOT/03_Product" "$ROOT/04_Knowledge" \
+      "$ROOT/05_AI_System" "$ROOT/09_Memory/Clients/$k" "$ROOT/07_Sources/clients/$k"
+  fi
+}
+
+activity_log_path() {
+  printf '%s/00_Control-Tower/Activity Log/%s - %s - %s - %s.md' "$ROOT" "$1" "$2" "$3" "$4"
+}
+
+cmd_ingest() {
+  [[ $# -ge 2 ]] || { usage; exit 1; }
+  local domain="$1" topic="$2"; shift 2
+  validate_domain "$domain"
+  local source_file="" classification="" date; date="$(today)"; local meeting=false
+  if [[ $# -gt 0 && "${1:-}" != --* ]]; then source_file="$1"; shift; fi
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --classification) shift; classification="${1:?--classification needs a value}" ;;
+      --date) shift; date="${1:?--date needs a value}" ;;
+      --meeting) meeting=true ;;
+      *) echo "Unknown argument: $1" >&2; exit 1 ;;
+    esac
+    shift
+  done
+  validate_date "$date"
+  if [[ -z "$classification" ]]; then
+    [[ "$domain" == core ]] && classification=company_core || classification=client_confidential
+  fi
+  if [[ -n "$source_file" && ! -f "$source_file" ]]; then echo "Source file not found: $source_file" >&2; exit 1; fi
+
+  local stamp slug source_dir source_path body="" qtopic
+  stamp="$(timestamp)"; slug="$(slugify "$topic")"; qtopic="$(yaml_quote "$topic")"
+  source_dir="$(source_dir_for_domain "$domain")"; ensure_dir "$source_dir"
+  source_path="$source_dir/$date - $(safe_title "$topic") - source.md"
+  [[ -e "$source_path" ]] && { echo "Source note already exists: $(relative_path "$source_path")" >&2; exit 1; }
+  if [[ -n "$source_file" ]]; then
+    body="$(python3 -c 'from pathlib import Path; import sys; print(Path(sys.argv[1]).read_text(encoding="utf-8", errors="replace"))' "$source_file")"
+  fi
+
   cat > "$source_path" <<NOTE
 ---
-title: "$topic"
+title: "$qtopic"
 source_id: "$(source_id_for "$topic" "$stamp")"
 data_domain: "$domain"
 classification: "$classification"
@@ -35,9 +93,14 @@ $body
 
 Default decision: stay raw only until durable value is confirmed.
 NOTE
-  meeting_path=""; if [[ "$meeting" == true ]]; then meeting_dir="$(meeting_dir_for_domain "$domain")"; ensure_dir "$meeting_dir"; meeting_path="$meeting_dir/$date - $(safe_title "$topic").md"; cat > "$meeting_path" <<NOTE
+
+  local meeting_path=""
+  if [[ "$meeting" == true ]]; then
+    local meeting_dir; meeting_dir="$(meeting_dir_for_domain "$domain")"; ensure_dir "$meeting_dir"
+    meeting_path="$meeting_dir/$date - $(safe_title "$topic").md"
+    cat > "$meeting_path" <<NOTE
 ---
-title: "$date - $topic"
+title: "$date - $qtopic"
 data_domain: "$domain"
 classification: "$classification"
 page_type: "meeting_note"
@@ -60,12 +123,173 @@ draft_status: "scaffold"
 ## Open Questions
 NOTE
   fi
-  log_path="$(activity_log_path "$date" ingest "$slug" "$stamp")"; ensure_dir "$(dirname "$log_path")"; printf '# Ingest: %s\n\n- Source note: %s\n- Write-back decision: stay raw only\n' "$topic" "$(relative_path "$source_path")" > "$log_path"
-  echo "Source note: $(relative_path "$source_path")"; [[ -n "$meeting_path" ]] && echo "Meeting scaffold: $(relative_path "$meeting_path")"; echo "Activity log: $(relative_path "$log_path")"; echo 'Write-back decision: stay raw only'
+
+  local log_path; log_path="$(activity_log_path "$date" ingest "$slug" "$stamp")"
+  ensure_dir "$(dirname "$log_path")"
+  printf '# Ingest: %s\n\n- Source note: %s\n- Write-back decision: stay raw only (default; revise after review)\n' \
+    "$topic" "$(relative_path "$source_path")" > "$log_path"
+
+  echo "Source note: $(relative_path "$source_path")"
+  [[ -n "$meeting_path" ]] && echo "Meeting scaffold: $(relative_path "$meeting_path")"
+  echo "Activity log: $(relative_path "$log_path")"
+  echo 'Write-back decision: stay raw only (default; revise after review)'
 }
-cmd_query(){
-  [[ $# -ge 1 ]] || { usage; exit 1; }; question="$1"; shift; domain=core; date="$(today)"; while [[ $# -gt 0 ]]; do case "$1" in --domain) shift; domain="$1";; --date) shift; date="$1";; *) echo "Unknown argument: $1" >&2; exit 1;; esac; shift || true; done; validate_domain "$domain"
-  echo "Question: $question"; echo "Domain: $domain"; echo; echo 'Citations:'; roots=(); while IFS= read -r r; do [[ -d "$r" ]] && roots+=("$r"); done < <(search_roots_for_domain "$domain"); find "${roots[@]}" -type f -name '*.md' | sort | head -n 8 | while read -r f; do echo "- $(relative_path "$f")"; done; echo; echo 'Answer: Review the cited maintained notes first. Treat this command as retrieval support, not final durable truth.'; echo 'Write-back decision: stay raw only'
-  stamp="$(timestamp)"; log_path="$(activity_log_path "$date" query "$(slugify "$question")" "$stamp")"; ensure_dir "$(dirname "$log_path")"; printf '# Query: %s\n\n- Domain: %s\n- Write-back decision: stay raw only\n' "$question" "$domain" > "$log_path"
+
+cmd_query() {
+  [[ $# -ge 1 ]] || { usage; exit 1; }
+  local question="$1"; shift
+  local domain=core date limit=8; date="$(today)"
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --domain) shift; domain="${1:?--domain needs a value}" ;;
+      --date) shift; date="${1:?--date needs a value}" ;;
+      --limit) shift; limit="${1:?--limit needs a value}" ;;
+      *) echo "Unknown argument: $1" >&2; exit 1 ;;
+    esac
+    shift
+  done
+  validate_domain "$domain"; validate_date "$date"
+  [[ "$limit" =~ ^[1-9][0-9]*$ ]] || { echo "--limit must be a positive integer" >&2; exit 1; }
+
+  local roots=() r
+  while IFS= read -r r; do [[ -d "$r" ]] && roots+=("$r"); done < <(search_roots_for_domain "$domain")
+
+  echo "Question: $question"
+  echo "Domain: $domain"
+  echo
+  echo 'Matching notes (keyword hits; title and path matches weigh 3x):'
+  # Rank by how many question terms each note contains. This is lexical matching, not semantic search:
+  # it narrows what to read, and the agent still has to read the notes and answer.
+  python3 - "$ROOT" "$question" "$limit" "${roots[@]}" <<'PY'
+import os, re, sys
+root, question, limit, roots = sys.argv[1], sys.argv[2], int(sys.argv[3]), sys.argv[4:]
+stop = {"the","a","an","and","or","of","to","in","on","for","is","are","was","what","do","we","know","about",
+        "how","why","who","which","with","does","did","this","that","it","be","as","at","by","from"}
+terms = [t for t in re.findall(r"[\w-]+", question.lower()) if len(t) > 1 and t not in stop]
+results = []
+for order, base in enumerate(roots):
+    for dirpath, _, files in os.walk(base):
+        for name in files:
+            if not name.endswith(".md"):
+                continue
+            path = os.path.join(dirpath, name)
+            try:
+                text = open(path, encoding="utf-8", errors="replace").read().lower()
+            except OSError:
+                continue
+            rel = os.path.relpath(path, root)
+            head = rel.lower()
+            score = sum(text.count(t) + 3 * head.count(t) for t in terms)
+            matched = sum(1 for t in terms if t in text or t in head)
+            if matched:
+                results.append((-matched, -score, order, rel))
+results.sort()
+if not terms:
+    print("- (no searchable terms in the question)")
+elif not results:
+    print("- (no notes matched; try other terms, or ingest a source first)")
+for m, s, _, rel in results[:limit]:
+    print(f"- {rel}  [terms {-m}/{len(terms)}, hits {-s}]")
+PY
+  echo
+  echo 'Next: read the matching canonical notes first, then memory, then raw sources, and answer with citations.'
+  echo 'Write-back decision: undecided (choose stay raw only | update canonical wiki | promote to memory after answering)'
+
+  local stamp log_path; stamp="$(timestamp)"
+  log_path="$(activity_log_path "$date" query "$(slugify "$question")" "$stamp")"
+  ensure_dir "$(dirname "$log_path")"
+  printf '# Query: %s\n\n- Domain: %s\n- Write-back decision: undecided\n' "$question" "$domain" > "$log_path"
 }
-case "${1:-}" in ingest) shift; cmd_ingest "$@";; query) shift; cmd_query "$@";; -h|--help|help|'') usage;; *) echo "Unknown subcommand: $1" >&2; usage; exit 1;; esac
+
+cmd_lint() {
+  local domain="" stale_days=90
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --domain) shift; domain="${1:?--domain needs a value}"; validate_domain "$domain" ;;
+      --stale-days) shift; stale_days="${1:?--stale-days needs a value}" ;;
+      *) echo "Unknown argument: $1" >&2; exit 1 ;;
+    esac
+    shift
+  done
+  [[ "$stale_days" =~ ^[0-9]+$ ]] || { echo "--stale-days must be a non-negative integer" >&2; exit 1; }
+  # Structural checks only. Contradictions between notes still need an agent or a human to read them.
+  python3 - "$ROOT" "$domain" "$stale_days" <<'PY'
+import datetime, os, re, sys
+root, domain, stale_days = sys.argv[1], sys.argv[2], int(sys.argv[3])
+maintained = ("01_Clients", "02_Projects", "03_Product", "04_Knowledge", "05_AI_System", "09_Memory")
+required = {"title", "data_domain", "classification", "page_type", "state", "source_links"}
+source_required = {"source_id", "captured_at", "data_domain", "classification", "page_type", "source_links"}
+titles, pages, issues = set(), [], []
+
+def frontmatter(text):
+    m = re.match(r"---\n(.*?)\n---\n", text, re.S)
+    if not m:
+        return None
+    fm, key = {}, None
+    for line in m.group(1).splitlines():
+        if re.match(r"^\s+-\s", line) and key:
+            fm.setdefault(key, []).append(line.split("-", 1)[1].strip().strip('"'))
+        elif ":" in line:
+            key, value = line.split(":", 1)
+            key = key.strip(); value = value.strip()
+            fm[key] = [] if value in ("", "[]") else value.strip('"')
+    return fm
+
+for dirpath, dirs, files in os.walk(root):
+    dirs[:] = [d for d in dirs if not d.startswith(".")]
+    for name in files:
+        if name.endswith(".md"):
+            path = os.path.join(dirpath, name)
+            rel = os.path.relpath(path, root)
+            text = open(path, encoding="utf-8", errors="replace").read()
+            titles.add(name[:-3])
+            pages.append((rel, text))
+
+today = datetime.date.today()
+for rel, text in pages:
+    top = rel.split(os.sep)[0]
+    if os.path.basename(rel) == "README.md":
+        continue
+    fm = frontmatter(text)
+    if domain and fm and fm.get("data_domain") not in (domain, None):
+        continue
+    is_source = top == "07_Sources"
+    if top in maintained or is_source:
+        if fm is None:
+            issues.append((rel, "missing frontmatter"))
+            continue
+        need = source_required if is_source else required
+        missing = sorted(k for k in need if k not in fm)
+        if missing:
+            issues.append((rel, "missing keys: " + ", ".join(missing)))
+        for link in fm.get("source_links") or []:
+            if isinstance(fm.get("source_links"), list) and not os.path.exists(os.path.join(root, link)):
+                issues.append((rel, f"source_links target not found: {link}"))
+        if not is_source and fm.get("state") == "tentative" and fm.get("last_reviewed"):
+            try:
+                age = (today - datetime.date.fromisoformat(fm["last_reviewed"])).days
+                if age > stale_days:
+                    issues.append((rel, f"tentative and not reviewed for {age} days"))
+            except ValueError:
+                issues.append((rel, f"last_reviewed is not a date: {fm['last_reviewed']}"))
+        if fm.get("draft_status") == "scaffold":
+            issues.append((rel, "meeting scaffold never filled in"))
+    prose = re.sub(r"`[^`\n]*`", "", re.sub(r"```.*?```", "", text, flags=re.S))
+    for target in re.findall(r"\[\[([^\]|#]+)", prose):
+        if target.strip().split("/")[-1] not in titles:
+            issues.append((rel, f"broken wikilink: [[{target.strip()}]]"))
+
+for rel, msg in sorted(issues):
+    print(f"- {rel}: {msg}")
+print(f"\n{len(issues)} issue(s). Not checked: contradictions between notes (read them) and promotion gaps (see 90_System/Company/MEMORY_PROMOTION_GUIDE.md).")
+sys.exit(1 if issues else 0)
+PY
+}
+
+case "${1:-}" in
+  ingest) shift; cmd_ingest "$@" ;;
+  query) shift; cmd_query "$@" ;;
+  lint) shift; cmd_lint "$@" ;;
+  -h|--help|help|'') usage ;;
+  *) echo "Unknown subcommand: $1" >&2; usage; exit 1 ;;
+esac
