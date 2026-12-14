@@ -1,5 +1,6 @@
 #!/bin/bash
 set -euo pipefail
+# shellcheck source=scripts/_wiki_common.sh
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/_wiki_common.sh"
 [[ $# -ge 1 ]] || { echo 'Usage: ./scripts/wiki-client-init <ClientKey> [--name "Client Display Name"]' >&2; exit 1; }
 CLIENT_KEY="$1"; shift; validate_client_key "$CLIENT_KEY"; DISPLAY_NAME="$CLIENT_KEY"

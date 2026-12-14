@@ -26,9 +26,10 @@ yaml_quote() {
 }
 
 validate_date() {
-  [[ "$1" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] \
-    && python3 -c 'import sys,datetime; datetime.date.fromisoformat(sys.argv[1])' "$1" 2>/dev/null \
-    || { echo "Date must be a real YYYY-MM-DD date: $1" >&2; exit 1; }
+  if [[ ! "$1" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] \
+    || ! python3 -c 'import sys,datetime; datetime.date.fromisoformat(sys.argv[1])' "$1" 2>/dev/null; then
+    echo "Date must be a real YYYY-MM-DD date: $1" >&2; exit 1
+  fi
 }
 
 validate_client_key() {
