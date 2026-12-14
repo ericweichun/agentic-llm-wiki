@@ -254,7 +254,8 @@ for rel, text in pages:
     if domain and fm and fm.get("data_domain") not in (domain, None):
         continue
     is_source = top == "07_Sources"
-    if top in maintained or is_source:
+    core_meeting = rel.startswith(os.path.join("00_Control-Tower", "Meetings") + os.sep)
+    if top in maintained or is_source or core_meeting:
         if fm is None:
             issues.append((rel, "missing frontmatter"))
             continue

@@ -57,6 +57,8 @@ The core flow is:
 4. Query: answer from canonical pages first, then memory, then raw sources when needed.
 5. Lint: run `./scripts/wiki lint` for structural checks (frontmatter, source links, broken wikilinks, stale tentative pages, unfilled meeting scaffolds). Contradictions and promotion gaps still need an agent or a human to read the pages; `.skills/llm-wiki` covers that step.
 
+To check the scripts themselves, run `tests/run.sh`. CI runs it, plus shellcheck, on every push and pull request.
+
 Every query should end with a write-back decision: `stay raw only`, `update canonical wiki`, or `promote to memory`.
 
 ## Quick Start
@@ -153,6 +155,8 @@ RAG、檔案上傳和零散筆記可以回答問題，但不一定會累積理�
 3. Write back：更新那個現在應該更正確的 maintained page。
 4. Query：先查 canonical pages，再查 memory，必要時才回 raw sources。
 5. Lint：`./scripts/wiki lint` 做結構檢查（frontmatter、source links、失效的 wikilink、過期的 tentative 頁面、沒填的會議草稿）。內容矛盾和 promotion gaps 仍要 agent 或人去讀頁面判斷，流程寫在 `.skills/llm-wiki`。
+
+要檢查腳本本身，跑 `tests/run.sh`。每次 push 和 PR，CI 都會跑這組測試和 shellcheck。
 
 每次 query 都要結束於明確 write-back decision：`stay raw only`、`update canonical wiki` 或 `promote to memory`。
 

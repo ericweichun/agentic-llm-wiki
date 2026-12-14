@@ -1,0 +1,27 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Shellcheck
+        run: shellcheck -x scripts/wiki scripts/wiki-client-init scripts/_wiki_common.sh tests/run.sh
+
+      - name: Regression tests
+        run: tests/run.sh
+
+      - name: Template lints clean (staleness ignored; example dates are fixed)
+        run: ./scripts/wiki lint --stale-days 1000000
